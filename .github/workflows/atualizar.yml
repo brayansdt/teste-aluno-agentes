@@ -1,0 +1,53 @@
+# Mantém a cópia do aluno igual ao repositório público brayansdt/segundo-cerebro-nuvem.
+# Roda todo dia e também pelo botão "Run workflow" na aba Actions (todo dia: quando a versão mínima do aib
+# aceita pelo servidor sobe, as rotinas não podem ficar uma semana com a versão recusada).
+# Só copia o que vier assinado com a chave das versões do aib: quem confere e copia é o .github/atualizar.sh desta
+# cópia (os caminhos de .github/gerenciados.txt, conferidos pelo manifesto .aib/modelo do público).
+# Este arquivo e o atualizar.sh não se atualizam sozinhos (o token da Action não pode mudar .github/workflows, e o
+# atualizar.sh não está na lista): eles precisam nascer certos e não mudar mais.
+name: Atualizar do Segundo Cérebro
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atualizar-segundo-cerebro
+  cancel-in-progress: false
+
+jobs:
+  atualizar:
+    if: github.repository != 'brayansdt/segundo-cerebro-nuvem'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Abrir a cópia do aluno
+        uses: actions/checkout@v7
+
+      - name: Baixar o repositório público
+        run: git clone --depth 1 --quiet https://github.com/brayansdt/segundo-cerebro-nuvem.git "$RUNNER_TEMP/origem"
+
+      - name: Conferir a assinatura e copiar os arquivos gerenciados
+        run: sh .github/atualizar.sh "$RUNNER_TEMP/origem" "$RUNNER_TEMP/caminhos"
+
+      - name: Gravar a atualização
+        run: |
+          set -euo pipefail
+          versao="$(git -C "$RUNNER_TEMP/origem" rev-parse --short HEAD)"
+          while IFS= read -r caminho; do
+            git add -A -- "$caminho"
+          done < "$RUNNER_TEMP/caminhos"
+          if git diff --cached --quiet; then
+            echo "Já está na versão mais nova ($versao)."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Atualiza do segundo-cerebro-nuvem ($versao)"
+          git push --quiet
+          echo "Atualizado para $versao:"
+          git show --stat --format= HEAD
